@@ -1,0 +1,313 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all writes by default; allow admin UID full read access across all data
+    match /{document=**} {
+      allow read: if request.auth != null && request.auth.uid == 'Qa2ksHwHWrUHRJ2sGqblZXuf8YA2';
+      allow write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.uid == 'Qa2ksHwHWrUHRJ2sGqblZXuf8YA2' ||
+        request.auth.token.admin == true ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'suhail0168@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role']) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'phone',
+          'division', 'district', 'area', 'address', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == uid &&
+        data.email is string && data.email.size() <= 180 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['customer', 'admin'] &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 24)) &&
+        (!('division' in data) || (data.division is string && data.division.size() <= 40)) &&
+        (!('district' in data) || (data.district is string && data.district.size() <= 60)) &&
+        (!('area' in data) || (data.area is string && data.area.size() <= 80)) &&
+        (!('address' in data) || (data.address is string && data.address.size() <= 300));
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll(['id', 'slug', 'name']) &&
+        data.keys().hasOnly(['id', 'slug', 'name', 'description', 'image', 'svgType', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 80 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 300)) &&
+        (!('image' in data) || data.image == null || (data.image is string && data.image.size() <= 600)) &&
+        (!('svgType' in data) || (data.svgType is string && data.svgType.size() <= 40));
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll(['id', 'slug', 'name', 'categorySlug', 'price', 'stock', 'sku', 'isActive']) &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 160 &&
+        data.categorySlug is string && data.categorySlug.size() <= 80 &&
+        data.sku is string && data.sku.size() >= 2 && data.sku.size() <= 40 &&
+        data.price is number && data.price >= 0 &&
+        data.stock is int && data.stock >= 0 &&
+        data.isActive is bool &&
+        (!('discountPercent' in data) || (data.discountPercent is number && data.discountPercent >= 0 && data.discountPercent <= 90)) &&
+        (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 5)) &&
+        (!('reviewCount' in data) || (data.reviewCount is int && data.reviewCount >= 0)) &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 2000));
+    }
+
+    function isValidCart(data, uid) {
+      return data.keys().hasAll(['userId', 'items', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'items', 'updatedAt']) &&
+        data.userId == uid &&
+        data.items is list && data.items.size() <= 50 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidWishlist(data, uid) {
+      return data.keys().hasAll(['userId', 'productIds', 'updatedAt']) &&
+        data.keys().hasOnly(['userId', 'productIds', 'updatedAt']) &&
+        data.userId == uid &&
+        data.productIds is list && data.productIds.size() <= 100 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['id', 'productId', 'userId', 'author', 'rating', 'title', 'comment', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'productId', 'userId', 'author', 'location', 'rating', 'title', 'comment', 'verified', 'createdAt']) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.productId) &&
+        exists(/databases/$(database)/documents/products/$(data.productId)) &&
+        data.author is string && data.author.size() >= 2 && data.author.size() <= 100 &&
+        (!('location' in data) || (data.location is string && data.location.size() <= 100)) &&
+        data.rating is number && data.rating >= 1 && data.rating <= 5 &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 140 &&
+        data.comment is string && data.comment.size() >= 5 && data.comment.size() <= 1200 &&
+        data.createdAt == request.time;
+    }
+
+    function isValidCoupon(data, code) {
+      return data.keys().hasAll(['code', 'type', 'value', 'minSubtotal', 'isActive']) &&
+        data.keys().hasOnly(['code', 'type', 'value', 'minSubtotal', 'description', 'isActive', 'updatedAt']) &&
+        data.code == code &&
+        code.matches('^[A-Z0-9_\\-]{2,32}$') &&
+        data.type in ['percent', 'free_shipping'] &&
+        data.value is number && data.value >= 0 &&
+        (data.type != 'percent' || (data.value >= 1 && data.value <= 90)) &&
+        data.minSubtotal is number && data.minSubtotal >= 0 &&
+        (!('description' in data) || (data.description is string && data.description.size() <= 200)) &&
+        data.isActive is bool;
+    }
+
+    function isValidBanner(data) {
+      return data.keys().hasAll(['id', 'title', 'ctaLabel', 'href', 'isActive']) &&
+        data.keys().hasOnly(['id', 'title', 'subtitle', 'ctaLabel', 'href', 'code', 'isActive', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 400)) &&
+        data.ctaLabel is string && data.ctaLabel.size() >= 1 && data.ctaLabel.size() <= 60 &&
+        data.href is string && data.href.size() >= 1 && data.href.size() <= 200 &&
+        (!('code' in data) || (data.code is string && data.code.size() <= 32)) &&
+        data.isActive is bool;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['dhakaDeliveryFee', 'outsideDhakaDeliveryFee', 'freeDeliveryThreshold']) &&
+        data.keys().hasOnly([
+          'dhakaDeliveryFee', 'outsideDhakaDeliveryFee', 'freeDeliveryThreshold',
+          'codEnabled', 'bkashEnabled', 'nagadEnabled', 'bankTransferEnabled', 'updatedAt'
+        ]) &&
+        data.dhakaDeliveryFee is number && data.dhakaDeliveryFee >= 0 && data.dhakaDeliveryFee <= 2000 &&
+        data.outsideDhakaDeliveryFee is number && data.outsideDhakaDeliveryFee >= 0 && data.outsideDhakaDeliveryFee <= 2000 &&
+        data.freeDeliveryThreshold is number && data.freeDeliveryThreshold >= 0 &&
+        (!('codEnabled' in data) || data.codEnabled is bool) &&
+        (!('bkashEnabled' in data) || data.bkashEnabled is bool) &&
+        (!('nagadEnabled' in data) || data.nagadEnabled is bool) &&
+        (!('bankTransferEnabled' in data) || data.bankTransferEnabled is bool);
+    }
+
+    function isValidUserFile(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'fileName', 'storagePath', 'downloadUrl', 'contentType', 'sizeBytes', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'fileName', 'storagePath', 'downloadUrl', 'contentType', 'sizeBytes', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200 &&
+        data.storagePath is string && data.storagePath.size() >= 1 && data.storagePath.size() <= 400 &&
+        data.downloadUrl is string && data.downloadUrl.size() >= 1 && data.downloadUrl.size() <= 1000 &&
+        data.contentType is string && data.contentType.size() >= 1 && data.contentType.size() <= 120 &&
+        data.sizeBytes is int && data.sizeBytes > 0 && data.sizeBytes < 10 * 1024 * 1024;
+    }
+
+    // Connection test path
+    match /test/connection {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Users: strict owner/admin PII isolation, immutable role/createdAt, zero self-assigned admin role
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().role == 'customer' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) &&
+           incoming().role == existing().role &&
+           incoming().diff(existing()).affectedKeys().hasOnly([
+             'displayName', 'phone', 'division', 'district', 'area', 'address', 'updatedAt'
+           ]))
+        );
+      allow delete: if isAdmin();
+
+      match /files/{fileId} {
+        allow get, list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) &&
+          isValidId(fileId) &&
+          isOwner(userId) &&
+          incoming().userId == userId &&
+          isValidUserFile(incoming()) &&
+          incoming().createdAt == request.time;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(fileId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // Admin markers: read-only for self/admin, never client-writable (managed via setAdminRole Cloud Function)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    // Public catalog: categories & products (strictly admin-managed writes; stock updated server-side)
+    match /categories/{categoryId} {
+      allow read: if true;
+      allow create, update: if isValidId(categoryId) && isAdmin() && isValidCategory(incoming());
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    match /products/{productId} {
+      allow read: if true;
+      allow create, update: if isValidId(productId) && isAdmin() && isValidProduct(incoming());
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    // Carts, Wishlists & User Files: strictly per-user writes; owner or admin reads
+    match /carts/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isOwner(userId) && isValidCart(incoming(), userId);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    match /wishlists/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isOwner(userId) && isValidWishlist(incoming(), userId);
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    match /files/{fileId} {
+      allow get: if isValidId(fileId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(fileId) &&
+        isSignedIn() &&
+        incoming().userId == request.auth.uid &&
+        isValidUserFile(incoming()) &&
+        incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(fileId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+    }
+
+    match /{path=**}/files/{fileId} {
+      allow read: if isAdmin();
+    }
+
+    // Orders: created exclusively server-side via createValidatedOrder Cloud Function;
+    // readable only by owning customer or admin; admin may only update status/paymentStatus/updatedAt.
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if false;
+      allow update: if isValidId(orderId) && isAdmin() &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt']) &&
+        incoming().status in ['Pending', 'Confirmed', 'Processing', 'Shipped', 'Delivered', 'Cancelled', 'Returned'] &&
+        incoming().paymentStatus in ['Pending (COD)', 'Awaiting Server Verification', 'Paid (Verified)', 'Refunded'];
+      allow delete: if false;
+    }
+
+    // Reviews: public read, authenticated create, admin moderation & seeding
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if isValidId(reviewId) && isSignedIn() && (
+        isValidReview(incoming()) ||
+        (isAdmin() &&
+         isValidId(incoming().productId) &&
+         incoming().rating is number && incoming().rating >= 1 && incoming().rating <= 5 &&
+         incoming().createdAt == request.time)
+      );
+      allow update, delete: if isValidId(reviewId) && isAdmin();
+    }
+
+    // Coupons, Banners, Settings
+    match /coupons/{couponCode} {
+      allow read: if true;
+      allow create, update: if isValidId(couponCode) && isAdmin() && isValidCoupon(incoming(), couponCode);
+      allow delete: if isValidId(couponCode) && isAdmin();
+    }
+
+    match /banners/{bannerId} {
+      allow read: if true;
+      allow create, update: if isValidId(bannerId) && isAdmin() && isValidBanner(incoming());
+      allow delete: if isValidId(bannerId) && isAdmin();
+    }
+
+    match /settings/{settingId} {
+      allow read: if true;
+      allow create, update: if isValidId(settingId) && isAdmin() && isValidSettings(incoming());
+      allow delete: if false;
+    }
+  }
+}

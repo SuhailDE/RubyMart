@@ -1,0 +1,61 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.uid == 'Qa2ksHwHWrUHRJ2sGqblZXuf8YA2' ||
+        request.auth.token.admin == true ||
+        (request.auth.token.email == 'suhail0168@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+
+    function isValidImage() {
+      return request.resource != null &&
+        request.resource.size < 5 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    function isValidUserUpload() {
+      return request.resource != null &&
+        request.resource.size < 10 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/(jpeg|png|webp|gif)|application/pdf|text/(plain|csv)');
+    }
+
+    // Per-user uploaded files: owner can read/write/delete; admin can read/delete all user files
+    match /users/{userId}/{allPaths=**} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow create, update: if isSignedIn() && request.auth.uid == userId && isValidUserUpload();
+      allow delete: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+    }
+
+    // Publicly readable catalog & banner images, admin-only uploads and deletions
+    match /products/{allPaths=**} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidImage();
+      allow delete: if isAdmin();
+    }
+
+    match /categories/{allPaths=**} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidImage();
+      allow delete: if isAdmin();
+    }
+
+    match /banners/{allPaths=**} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isValidImage();
+      allow delete: if isAdmin();
+    }
+
+    // Admin read access across all storage paths; deny everything else for non-admins
+    match /{allPaths=**} {
+      allow read: if isSignedIn() && request.auth.uid == 'Qa2ksHwHWrUHRJ2sGqblZXuf8YA2';
+      allow write: if false;
+    }
+  }
+}

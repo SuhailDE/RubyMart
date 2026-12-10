@@ -1,0 +1,20 @@
+{
+  "name": "ruby-mart-functions",
+  "description": "Cloud Functions for Ruby Mart server-side order verification, payment webhooks, and admin RBAC.",
+  "scripts": {
+    "serve": "firebase emulators:start --only functions",
+    "shell": "firebase functions:shell",
+    "deploy": "firebase deploy --only functions",
+    "grant-admin": "node scripts/grantAdmin.js --email suhail0168@gmail.com",
+    "verify-admin": "node scripts/grantAdmin.js --email suhail0168@gmail.com --verify-only"
+  },
+  "engines": {
+    "node": "20"
+  },
+  "main": "index.js",
+  "dependencies": {
+    "firebase-admin": "^12.7.0",
+    "firebase-functions": "^6.1.0"
+  },
+  "private": true
+}

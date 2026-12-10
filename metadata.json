@@ -1,0 +1,6 @@
+{
+  "name": "Ruby Mart",
+  "description": "Your Everyday Shopping Destination — Multi-category online storefront with electronics, fashion, home & kitchen, beauty, and groceries.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
